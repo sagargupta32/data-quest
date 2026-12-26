@@ -199,7 +199,8 @@ Where it helped:
 - **Deployment legwork.** The DAB wiring (the dev/prod catalog split, the
   four-task job shape, a stale pipeline-id reference it found in the job
   YAML, the chicken-and-egg catalog bootstrap) was AI-assisted while I
-  reviewed, hand-edited files alongside it, and called the shots..
+  reviewed, hand-edited files alongside it, and called the shots.
+- **Documentation** : leveraged AI to create docstrings and code-comments
 
 ## Retrospective
 
