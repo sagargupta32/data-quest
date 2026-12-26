@@ -1,0 +1,46 @@
+# This workflow validates and deploys the data_quest bundle
+# to the production target named "prod".
+name: 'data-quest-prod-deployment'
+
+# Ensure that only a single workflow run using the same concurrency group
+# runs at a time.
+concurrency:
+  group: data-quest-prod-deployment
+  cancel-in-progress: false
+
+# Trigger this workflow whenever changes inside the bundle folder are
+# pushed to the repo's main branch.
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'data_quest/**'
+
+jobs:
+  deploy:
+    name: 'Deploy bundle'
+    runs-on: ubuntu-latest
+
+    steps:
+      # Check out this repo, so that this workflow can access it.
+      - uses: actions/checkout@v4
+
+      # Download the Databricks CLI.
+      # See https://github.com/databricks/setup-cli
+      - uses: databricks/setup-cli@main
+
+      # Validate the bundle's prod target before deploying.
+      - name: 'Validate bundle'
+        run: databricks bundle validate --target prod
+        working-directory: data_quest
+        env:
+          DATABRICKS_TOKEN: ${{ secrets.SP_TOKEN }}
+
+      # Deploy the bundle to the "prod" target as defined
+      # in databricks.yml.
+      - name: 'Deploy bundle'
+        run: databricks bundle deploy --target prod
+        working-directory: data_quest
+        env:
+          DATABRICKS_TOKEN: ${{ secrets.SP_TOKEN }}
