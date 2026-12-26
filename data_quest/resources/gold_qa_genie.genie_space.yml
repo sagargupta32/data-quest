@@ -1,0 +1,159 @@
+# Genie agent over the gold layer: plain-English Q&A for stakeholders,
+# grounded on the two generic gold tables. The serialized space embeds
+# ${var.catalog} so the same definition resolves to data_quest_dev (dev)
+# or data_quest_prod (prod) at deploy time. The definition is kept in sync
+# with the manually created "Data Quest Gold Q&A" agent.
+resources:
+  genie_spaces:
+    gold_qa_genie:
+      title: Data Quest Gold Q&A
+      description: 'Ask plain-English questions about the Data Quest Gold layer: every BLS production-series observation with readable labels, and annual US population. Read-only, built for non-technical stakeholders.'
+      # Warehouse that runs the queries Genie generates (the same one the
+      # original agent uses).
+      warehouse_id: 02b079cb8c9c3fa8
+      serialized_space: |
+        {
+          "version": 2,
+          "config": {
+            "sample_questions": [
+              {
+                "id": "b0000000000000000000000000000001",
+                "question": [
+                  "What was the mean and standard deviation of the US population between 2013 and 2018?"
+                ]
+              },
+              {
+                "id": "b0000000000000000000000000000002",
+                "question": [
+                  "Which year had the highest total quarterly value for each BLS series, and what was that total?"
+                ]
+              },
+              {
+                "id": "b0000000000000000000000000000003",
+                "question": [
+                  "Show the manufacturing hours-worked series PRS30006032 first-quarter (Q01) values alongside US population for each year."
+                ]
+              },
+              {
+                "id": "b0000000000000000000000000000004",
+                "question": [
+                  "List the top 10 series by best-year quarterly total."
+                ]
+              }
+            ]
+          },
+          "data_sources": {
+            "tables": [
+              {
+                "identifier": "${var.catalog}.03_gold.bls_observations",
+                "description": [
+                  "Every BLS production-series observation at its natural grain: one row per (series_id, year, period). period is BLS's own code: Q01-Q04 are the real quarters; Q05 is BLS's annual-average marker and has quarter NULL, so any sum of quarters must filter quarter IS NOT NULL to avoid counting a year twice. Human-readable series labels are already joined on."
+                ],
+                "column_configs": [
+                  {
+                    "column_name": "class_text",
+                    "description": [
+                      "Worker class the series covers (e.g. All workers)."
+                    ]
+                  },
+                  {
+                    "column_name": "measure_text",
+                    "description": [
+                      "What the value measures (e.g. percent change, index level); changes how a bare value should be read."
+                    ]
+                  },
+                  {
+                    "column_name": "period",
+                    "description": [
+                      "BLS period code: Q01-Q04 are the real quarters, Q05 is the annual-average marker."
+                    ]
+                  },
+                  {
+                    "column_name": "quarter",
+                    "description": [
+                      "1-4 for real quarters; NULL for the Q05 annual-average marker. Filter quarter IS NOT NULL for any quarterly aggregation."
+                    ]
+                  },
+                  {
+                    "column_name": "seasonal_text",
+                    "description": [
+                      "Seasonal adjustment wording (e.g. Seasonally Adjusted)."
+                    ]
+                  },
+                  {
+                    "column_name": "sector_name",
+                    "description": [
+                      "The series' economic sector (e.g. Manufacturing); useful for grouping."
+                    ]
+                  },
+                  {
+                    "column_name": "series_description",
+                    "description": [
+                      "Plain-English series label composed from the BLS dictionary files: sector, measure, worker class, seasonal adjustment."
+                    ]
+                  },
+                  {
+                    "column_name": "series_id",
+                    "description": [
+                      "BLS series identifier, e.g. PRS30006032."
+                    ]
+                  },
+                  {
+                    "column_name": "series_title",
+                    "description": [
+                      "BLS's own short label for the series."
+                    ]
+                  },
+                  {
+                    "column_name": "value",
+                    "description": [
+                      "The observation's value; its meaning depends on the series' measure_text."
+                    ]
+                  },
+                  {
+                    "column_name": "year",
+                    "description": [
+                      "Observation year."
+                    ]
+                  }
+                ]
+              },
+              {
+                "identifier": "${var.catalog}.03_gold.us_population_annual",
+                "description": [
+                  "One row per year of annual US population (nation-wide; data starts in 2013). Columns: year, nation, population. Any window statistic (mean, standard deviation, decade total) is a filter on year plus an aggregation."
+                ],
+                "column_configs": [
+                  {
+                    "column_name": "nation",
+                    "description": [
+                      "Always 'United States' in this table."
+                    ]
+                  },
+                  {
+                    "column_name": "population",
+                    "description": [
+                      "US population for that year."
+                    ]
+                  },
+                  {
+                    "column_name": "year",
+                    "description": [
+                      "Calendar year of the population figure."
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "instructions": {
+            "text_instructions": [
+              {
+                "id": "a0000000000000000000000000000001",
+                "content": [
+                  "These two tables are the Gold (final answers) layer of the data_quest project, built from BLS time-series data and annual US population. Answer only from these tables; never reference bronze/silver layers or raw files. When a user asks for 'the standard deviation' of population 2013-2018, use the sample standard deviation (stddev_samp, divide by N-1) over the six years; you may show stddev_pop alongside for comparison. When a user asks for a series' 'best year' or 'peak year', sum value over the real quarters only (quarter IS NOT NULL, i.e. exclude the Q05 annual-average marker) per year and pick the maximum; if two years tie, the later year wins. Identify a series by series_id, or match case-insensitively on series_title or series_description. Population data starts in 2013, so BLS years before 2013 have a null population when joined on year; keep those rows visible rather than dropping them. Join BLS observations to US population on year when a question asks for both. Always include the plain-English series_description or table context with numbers so non-technical readers understand what the numbers mean."
+                ]
+              }
+            ]
+          }
+        }

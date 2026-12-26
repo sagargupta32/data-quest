@@ -1,0 +1,73 @@
+# This is a Declarative Automation Bundle definition for data_quest.
+# See https://docs.databricks.com/dev-tools/bundles/index.html for documentation.
+bundle:
+  name: data_quest
+  uuid: a6bba941-6b84-4f99-871d-544a9b1aea85
+  # The direct engine is the only one in current CLIs; set explicitly
+  # because Genie space resources (gold_qa_genie.genie_space.yml) require it.
+  engine: direct
+
+include:
+  - resources/*.yml
+
+# .vscode is editor configuration (plus one stray job definition from early
+# testing), never bundle content. Prod uploads the bundle's files, so keep
+# it out of the sync rather than shipping it.
+sync:
+  exclude:
+    - .vscode
+
+# Variable declarations. These variables are assigned in the dev/prod targets below.
+variables:
+  catalog:
+    description: The catalog to use
+  schema:
+    description: The pipeline's fallback schema. The layer notebooks always
+      name their tables in full (catalog.schema.table), so this value is never
+      used for real tables -- the pipeline just requires a target to exist.
+    default: 01_bronze
+  bronze_schema:
+    description: The bronze schema for raw ingested data
+    default: 01_bronze
+  silver_schema:
+    description: The silver schema for cleaned data
+    default: 02_silver
+  gold_schema:
+    description: The gold schema for curated tables
+    default: 03_gold
+  volume_schema:
+    description: The landing schema holding the raw-data volume
+    default: 00_landing
+  volume_name:
+    description: The volume for raw ingested files
+    default: bls_gov
+  prod_owner:
+    description: User granted CAN_MANAGE on the prod deployment (override per env with --var prod_owner=...)
+    default: smsme323@gmail.com
+
+targets:
+  dev:
+    # The default target uses 'mode: development' to create a development copy.
+    # - Deployed resources get prefixed with '[dev my_user_name]'
+    # - Any job schedules and triggers are paused by default.
+    # See also https://docs.databricks.com/dev-tools/bundles/deployment-modes.html.
+    mode: development
+    default: true
+    workspace:
+      host: https://dbc-00128f9e-fe02.cloud.databricks.com
+    variables:
+      catalog: data_quest_dev
+  prod:
+    mode: production
+    workspace:
+      host: https://dbc-00128f9e-fe02.cloud.databricks.com
+      # Deployed copy lands under the deploying user's home, so the same
+      # bundle deploys unchanged for any user or workspace.
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
+    variables:
+      catalog: data_quest_prod
+    # The deploying user owns the prod resources; prod_owner additionally
+    # gets CAN_MANAGE (a named owner for handover, configurable per env).
+    permissions:
+      - user_name: ${var.prod_owner}
+        level: CAN_MANAGE

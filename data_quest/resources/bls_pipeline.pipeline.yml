@@ -1,0 +1,33 @@
+# Lakeflow Spark Declarative Pipeline that builds the medallion layers from
+# the raw files landed in the 00_landing volume by src/loaders/.
+resources:
+  pipelines:
+    bls_pipeline:
+      name: bls_pipeline
+
+      catalog: ${var.catalog}
+      # Fallback schema for unqualified dataset names; the layer notebooks
+      # qualify every table themselves (01_bronze / 02_silver / 03_gold).
+      target: ${var.schema}
+
+      # Relative paths (resolved against this yml's folder) keep the bundle
+      # portable: the same definition deploys from any user's folder or any
+      # workspace without editing paths.
+      libraries:
+        - notebook:
+            path: ../src/pipeline/01_bronze.ipynb
+        - notebook:
+            path: ../src/pipeline/02_silver.ipynb
+        - notebook:
+            path: ../src/pipeline/03_gold.ipynb
+
+      serverless: true
+      continuous: false
+
+      configuration:
+        dq.catalog: ${var.catalog}
+        dq.bronze_schema: ${var.bronze_schema}
+        dq.silver_schema: ${var.silver_schema}
+        dq.gold_schema: ${var.gold_schema}
+        dq.volume_schema: ${var.volume_schema}
+        dq.volume_name: ${var.volume_name}

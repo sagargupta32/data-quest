@@ -1,0 +1,101 @@
+# End-to-end daily job: make sure the workspace objects exist, land fresh raw
+# files, then refresh the medallion pipeline over them.
+#
+# Both loaders are idempotent (unchanged source files are skipped), so a daily
+# run only downloads what changed at BLS / DataUSA.
+#
+# The catalog / schema names flow from the bundle variables (databricks.yml),
+# so every target deploys the same job against its own layer schemas -- see
+# the prod overrides there. The schedule deploys paused in every target;
+# unpause it after validating a manual run.
+
+resources:
+  jobs:
+    bls_daily_job:
+      name: bls_daily_job
+
+      # Defaults come from the target's variables, so a manual run or a rerun
+      # from the UI can override them per-run if ever needed.
+      parameters:
+        - name: dq_catalog
+          default: ${var.catalog}
+        - name: dq_bronze_schema
+          default: ${var.bronze_schema}
+        - name: dq_silver_schema
+          default: ${var.silver_schema}
+        - name: dq_gold_schema
+          default: ${var.gold_schema}
+        - name: dq_volume_schema
+          default: ${var.volume_schema}
+        - name: dq_volume_name
+          default: ${var.volume_name}
+
+      trigger:
+        # Run every day, exactly one day from the last run; see https://docs.databricks.com/api/workspace/jobs/create#trigger
+        periodic:
+          interval: 1
+          unit: DAYS
+        pause_status: PAUSED
+
+      # Serverless execution environment for the two Python script tasks
+      # below. `requests` is pinned as a dependency so the loaders' import
+      # is guaranteed even if the base environment's package set changes.
+      environments:
+        - environment_key: loaders
+          spec:
+            environment_version: "5"
+            dependencies:
+              - requests
+
+      tasks:
+        # One-time setup, re-checked every run: CREATE IF NOT EXISTS for the
+        # catalog, this target's schemas and the landing volume. Cheap to
+        # repeat, and makes the job self-healing on a fresh workspace.
+        - task_key: workspace_setup
+          notebook_task:
+            notebook_path: ../src/setup/init_setup.ipynb
+            base_parameters:
+              dq_catalog: "{{job.parameters.dq_catalog}}"
+              dq_schema_bronze: "{{job.parameters.dq_bronze_schema}}"
+              dq_schema_silver: "{{job.parameters.dq_silver_schema}}"
+              dq_schema_gold: "{{job.parameters.dq_gold_schema}}"
+              dq_schema_volume: "{{job.parameters.dq_volume_schema}}"
+              dq_volume_name: "{{job.parameters.dq_volume_name}}"
+
+        # Raw ingestion: the whole BLS pr folder and the DataUSA population
+        # snapshot, each run directly as a Python script task. They are
+        # independent of each other, so they run in parallel; both are
+        # idempotent.
+        - task_key: loader_bls
+          depends_on:
+            - task_key: workspace_setup
+          environment_key: loaders
+          spark_python_task:
+            python_file: ../src/loaders/loader_bls_data.py
+            # The loader reads argv[1..3] as catalog, landing schema and volume
+            # name (see loader_config.py), so raw files land in THIS target's
+            # catalog (data_quest_dev here, data_quest_prod for prod).
+            parameters:
+              - "{{job.parameters.dq_catalog}}"
+              - "{{job.parameters.dq_volume_schema}}"
+              - "{{job.parameters.dq_volume_name}}"
+
+        - task_key: loader_population
+          depends_on:
+            - task_key: workspace_setup
+          environment_key: loaders
+          spark_python_task:
+            python_file: ../src/loaders/loader_population.py
+            # Same three arguments as loader_bls (see there for why).
+            parameters:
+              - "{{job.parameters.dq_catalog}}"
+              - "{{job.parameters.dq_volume_schema}}"
+              - "{{job.parameters.dq_volume_name}}"
+
+        # Refresh bronze -> silver -> gold over whatever is now in the volume.
+        - task_key: bls_pipeline
+          depends_on:
+            - task_key: loader_bls
+            - task_key: loader_population
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.bls_pipeline.id}
