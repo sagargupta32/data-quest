@@ -18,9 +18,32 @@ on:
       - 'data_quest/**'
 
 jobs:
+  test:
+    name: 'Run unit tests'
+    runs-on: ubuntu-latest
+
+    steps:
+      # Check out this repo, so that this workflow can access the tests.
+      - uses: actions/checkout@v4
+
+      # Use the Python version supported by the project.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      # Install the test runner and the loaders' HTTP dependency.
+      - name: 'Install test dependencies'
+        run: python -m pip install pytest requests
+
+      # Run the pure-Python unit tests before deploying.
+      - name: 'Run tests'
+        run: python -m pytest tests -v
+        working-directory: data_quest
+
   deploy:
     name: 'Deploy bundle'
     runs-on: ubuntu-latest
+    needs: test
 
     steps:
       # Check out this repo, so that this workflow can access it.
